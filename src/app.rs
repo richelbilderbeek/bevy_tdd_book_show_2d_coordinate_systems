@@ -64,9 +64,7 @@ fn add_player(mut commands: Commands) {
 fn add_text(mut commands: Commands) {
     commands.spawn((
         Text2d::new(""),
-        TextColor {
-            Color::srgb(1.0, 0.0, 0.0),
-        },
+        TextColor(Color::srgb(1.0, 0.0, 0.0)),
         Transform {
             translation: Vec3::new(-100.0, 300.0, 0.0),
             ..default()
@@ -75,9 +73,7 @@ fn add_text(mut commands: Commands) {
     ));
     commands.spawn((
         Text2d::new(""),
-        TextColor {
-            color: Color::srgb(0.0, 1.0, 0.0),
-        },
+        TextColor(Color::srgb(0.0, 1.0, 0.0)),
         Transform {
             translation: Vec3::new(-50.0, 100.0, 0.0),
             ..default()
@@ -86,9 +82,7 @@ fn add_text(mut commands: Commands) {
     ));
     commands.spawn((
         Text2d::new(""),
-        TextColor {
-            Color::srgb(0.0, 0.0, 1.0),
-        },
+        TextColor(Color::srgb(0.0, 0.0, 1.0)),
         Transform {
             translation: Vec3::new(-0.0, -100.0, 0.0),
             ..default()
@@ -131,22 +125,25 @@ fn urect_to_str(r: URect) -> String {
 
 #[cfg(test)]
 fn get_camera_scale(app: &mut App) -> f32 {
-    let mut query = app.world_mut().query::<&OrthographicProjection>();
-    let projection = query.single(app.world());
+    let mut query = app.world_mut().query::<&Projection>();
+    let projection = query.single(app.world()).unwrap();
+    let Projection::Orthographic(projection) = projection else {
+        panic!("The camera must have an orthographic projection");
+    };
     projection.scale
 }
 
 #[cfg(test)]
 fn get_player_position(app: &mut App) -> Vec2 {
     let mut query = app.world_mut().query::<(&Transform, &Player)>();
-    let (transform, _) = query.single(app.world());
+    let (transform, _) = query.single(app.world()).unwrap();
     transform.translation.xy()
 }
 
 #[cfg(test)]
 fn get_player_size(app: &mut App) -> Vec2 {
     let mut query = app.world_mut().query::<(&Transform, &Player)>();
-    let (transform, _) = query.single(app.world());
+    let (transform, _) = query.single(app.world()).unwrap();
     transform.scale.xy()
 }
 
@@ -159,8 +156,11 @@ fn is_position_visible_in_projection_area(
 
 #[cfg(test)]
 fn is_position_visible(app: &mut App, position: Vec2) -> bool {
-    let mut camera_query = app.world_mut().query::<&OrthographicProjection>();
-    let projection = camera_query.single(app.world());
+    let mut camera_query = app.world_mut().query::<&Projection>();
+    let projection = camera_query.single(app.world()).unwrap();
+    let Projection::Orthographic(projection) = projection else {
+        panic!("The camera must have an orthographic projection");
+    };
     is_position_visible_in_projection_area(position, projection)
 }
 
@@ -219,7 +219,7 @@ fn respond_to_keyboard(
     mut query: Query<(&mut Transform, &Player)>,
     input: Res<ButtonInput<KeyCode>>,
 ) {
-    let (mut transform, _) = query.single_mut();
+    let (mut transform, _) = query.single_mut().unwrap();
     use bevy::input::keyboard::KeyCode;
     if input.pressed(KeyCode::ArrowRight) {
         transform.translation.x += 10.0;
@@ -236,14 +236,14 @@ fn respond_to_keyboard(
 }
 
 fn show_mouse_and_player_position(
-    mut text_query: Query<(&mut Text, &CursorText)>,
+    mut text_query: Query<(&mut Text2d, &CursorText)>,
     player_query: Query<(&Transform, &Player)>,
     window_query: Query<&Window>,
-    camera_query: Query<(&Camera, &OrthographicProjection, &GlobalTransform)>,
+    camera_query: Query<(&Camera, &Projection, &GlobalTransform)>,
 ) {
-    let (camera, _, camera_transform) = camera_query.single();
-    let mut text = text_query.single_mut().0;
-    let maybe_cursor_pos = window_query.single().cursor_position();
+    let (camera, _, camera_transform) = camera_query.single().unwrap();
+    let (mut text, _) = text_query.single_mut().unwrap();
+    let maybe_cursor_pos = window_query.single().unwrap().cursor_position();
     let line_cursor_pos = maybe_cursor_pos_to_str(maybe_cursor_pos);
     // cursor_pos in world
     let maybe_cursor_world_pos = maybe_cursor_pos.map(|cursor_pos| {
@@ -254,7 +254,7 @@ fn show_mouse_and_player_position(
     let line_cursor_world_pos = maybe_cursor_world_pos_to_str(maybe_cursor_world_pos);
 
     // player
-    let player_pos = player_query.single().0.translation.xy();
+    let player_pos = player_query.single().unwrap().0.translation.xy();
     let line_player_pos: String = format!("player_pos: {}, {}", player_pos.x, player_pos.y);
 
     text.0 = format!(
@@ -264,13 +264,16 @@ fn show_mouse_and_player_position(
 }
 
 fn show_is_in(
-    mut text_query: Query<(&mut Text, &Transform, &IsInText), Without<Player>>,
+    mut text_query: Query<(&mut Text2d, &Transform, &IsInText), Without<Player>>,
     player_query: Query<(&Transform, &Player)>,
-    camera_query: Query<(&Camera, &OrthographicProjection)>,
+    camera_query: Query<(&Camera, &Projection)>,
 ) {
-    let (mut text, _, _) = text_query.single_mut();
-    let (_, projection) = camera_query.single();
-    let player_pos = player_query.single().0.translation.xy();
+    let (mut text, _, _) = text_query.single_mut().unwrap();
+    let (_, projection) = camera_query.single().unwrap();
+    let Projection::Orthographic(projection) = projection else {
+        panic!("The camera must have an orthographic projection");
+    };
+    let player_pos = player_query.single().unwrap().0.translation.xy();
     text.0 = format!(
         "is player visible: {}",
         is_position_visible_in_projection_area(player_pos, projection)
@@ -278,11 +281,14 @@ fn show_is_in(
 }
 
 fn show_sizes(
-    mut text_query: Query<(&mut Text, &Transform, &ResizeText)>,
-    camera_query: Query<(&Camera, &OrthographicProjection)>,
+    mut text_query: Query<(&mut Text2d, &Transform, &ResizeText)>,
+    camera_query: Query<(&Camera, &Projection)>,
 ) {
-    let (mut text, _, _) = text_query.single_mut();
-    let (camera, projection) = camera_query.single();
+    let (mut text, _, _) = text_query.single_mut().unwrap();
+    let (camera, projection) = camera_query.single().unwrap();
+    let Projection::Orthographic(projection) = projection else {
+        panic!("The camera must have an orthographic projection");
+    };
     let maybe_logical_viewport_rect = camera.logical_viewport_rect();
     let maybe_physical_viewport_rect = camera.physical_viewport_rect();
     let projection_area = projection.area;
@@ -301,7 +307,7 @@ mod tests {
 
     #[test]
     fn test_can_create_app() {
-        create_app();
+        let _app = create_app();
     }
 
     #[test]
